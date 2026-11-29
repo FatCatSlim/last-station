@@ -514,17 +514,24 @@ def advance_cycle(request: CycleAdvanceRequest):
     earned_expedition_reward = {"food": 0, "water": 0, "power": 0, "scrap": 0}
 
     hub_resources["cycle"] += 1
+    # min inside max - ensures the value stays within 0 and the storage capacity
     hub_resources["food"] = round(
-        min(
-            FOOD_STORAGE_CAPACITY,
-            hub_resources["food"] + supply["food"] - consumption["food"],
+        max(
+            0,
+            min(
+                FOOD_STORAGE_CAPACITY,
+                hub_resources["food"] + supply["food"] - consumption["food"],
+            ),
         ),
         2,
     )
     hub_resources["water"] = round(
-        min(
-            WATER_TANK_CAPACITY,
-            hub_resources["water"] + supply["water"] - consumption["water"],
+        max(
+            0,
+            min(
+                WATER_TANK_CAPACITY,
+                hub_resources["water"] + supply["water"] - consumption["water"],
+            ),
         ),
         2,
     )
