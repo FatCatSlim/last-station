@@ -21,6 +21,9 @@ FOOD_STORAGE_CAPACITY = 100
 PUMP_DEGRADATION_MAX = 0.5
 PUMP_DEGRADATION_MIN = 0.1
 
+# Farm Lights Failure Probability
+FARM_LIGHTS_FAILURE_PROBABILITY = 0.0005  # = 0.05% chance of failure per cycle
+
 # Consumption and Production Rates
 NORMAL_FOOD_CONSUMPTION = 2.0
 RATION_FOOD_CONSUMPTION = 1.0
@@ -51,6 +54,12 @@ PUMP_REPAIR_RULES = {
     "minor": {"min_condition": 50.1, "cycles": 2, "scrap": 4},
     "major": {"min_condition": 0.1, "cycles": 3, "scrap": 6},
     "failed": {"min_condition": 0, "cycles": 4, "scrap": 8},
+}
+
+# Farm Breaker Repair Settings
+FARM_BREAKER_REPAIR_RULES = {
+    "cycles": 1,
+    "scrap": 0,
 }
 
 
@@ -108,7 +117,7 @@ class ExpeditionDispatchResponse(BaseModel):
 class EngineeringResponse(BaseModel):
     detail: str
     status: Literal["available", "repairing"]
-    repair_system: Literal["generator", "pump"] | None
+    repair_system: Literal["generator", "pump", "farm_breaker"] | None
     cycle_remaining: int
     repair_target: float
     scrap: int
@@ -273,6 +282,8 @@ def update_repair_status():
                 hub_state["infrastructure"]["water_system"]["pump_condition"] = (
                     hub_state["engineering"]["repair_target"]
                 )
+            elif hub_state["engineering"]["repair_system"] == "farm_breaker":
+                hub_state["infrastructure"]["farm"]["lights"] = "online"
             # Reset the repair system after completing the repair
             hub_state["engineering"]["status"] = "available"
             hub_state["engineering"]["cycle_remaining"] = 0
@@ -344,6 +355,28 @@ def start_pump_repair():
     hub_state["engineering"]["cycle_remaining"] = repair_cycles
     hub_state["engineering"]["repair_target"] = repair_target
     hub_state["engineering"]["repair_system"] = "pump"
+    return "Repair started"
+
+
+# Farm breaker repair
+def start_farm_breaker_repair():
+    if hub_state["engineering"]["status"] == "repairing":
+        return "Repair already in progress"
+    farm_lights = hub_state["infrastructure"]["farm"]["lights"]
+    scrap = hub_state["resources"]["scrap"]
+    if farm_lights == "online":
+        return "Farm breaker does not need reset"
+
+    repair_cycles = FARM_BREAKER_REPAIR_RULES["cycles"]
+    required_scrap = FARM_BREAKER_REPAIR_RULES["scrap"]
+
+    if scrap < required_scrap:
+        return "Not enough scrap to start repair"
+    hub_state["resources"]["scrap"] -= required_scrap
+    hub_state["engineering"]["status"] = "repairing"
+    hub_state["engineering"]["cycle_remaining"] = repair_cycles
+    hub_state["engineering"]["repair_target"] = 0.0
+    hub_state["engineering"]["repair_system"] = "farm_breaker"
     return "Repair started"
 
 
@@ -467,6 +500,23 @@ def repair_pump():
 
 
 @app.post(
+    "/engineering/reset-farm-breaker", response_model=EngineeringResponse
+)  # post endpoint for resetting farm breaker
+def reset_farm_breaker():
+    repair_result = start_farm_breaker_repair()
+    if repair_result == "Repair started":
+        save_hub_state(hub_state)
+    return {
+        "detail": repair_result,
+        "status": hub_state["engineering"]["status"],
+        "cycle_remaining": hub_state["engineering"]["cycle_remaining"],
+        "repair_target": hub_state["engineering"]["repair_target"],
+        "repair_system": hub_state["engineering"]["repair_system"],
+        "scrap": hub_state["resources"]["scrap"],
+    }
+
+
+@app.post(
     "/advance-cycle", response_model=CycleAdvanceResponse
 )  # post endpoint for advancing cycle
 def advance_cycle(request: CycleAdvanceRequest):
@@ -481,6 +531,10 @@ def advance_cycle(request: CycleAdvanceRequest):
     generator_under_repair = (
         hub_state["engineering"]["status"] == "repairing"
         and hub_state["engineering"]["repair_system"] == "generator"
+    )
+    farm_breaker_under_repair = (
+        hub_state["engineering"]["status"] == "repairing"
+        and hub_state["engineering"]["repair_system"] == "farm_breaker"
     )
     update_repair_status()
     power_degradation = 0.0
@@ -500,7 +554,21 @@ def advance_cycle(request: CycleAdvanceRequest):
             2,
         )
 
-    if farm_system_operational() and not pump_under_repair:
+    # lighting can fail only during an operational farm cycle.
+    if (
+        farm_system_operational()
+        and not pump_under_repair
+        and not farm_breaker_under_repair
+    ):
+        random_failure = random.random()
+        if random_failure < FARM_LIGHTS_FAILURE_PROBABILITY:
+            hub_state["infrastructure"]["farm"]["lights"] = "offline"
+
+    if (
+        farm_system_operational()
+        and not pump_under_repair
+        and not farm_breaker_under_repair
+    ):
         supply["food"] = round(
             max(
                 0,

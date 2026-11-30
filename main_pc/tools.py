@@ -105,6 +105,17 @@ def request_pump_repair():
         return None
 
 
+def request_farm_breaker_repair():
+    try:
+        response = requests.post(HUB_URL + "/engineering/reset-farm-breaker", timeout=2)
+        if response.status_code == 200:
+            return response.json()
+        else:
+            return None
+    except requests.RequestException:
+        return None
+
+
 def advance_cycle(action):
     try:
         response = requests.post(

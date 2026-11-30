@@ -27,6 +27,7 @@ from tools import (
     get_hub_info,
     get_infrastructure,
     get_resources,
+    request_farm_breaker_repair,
     request_generator_repair,
     request_pump_repair,
 )
@@ -53,7 +54,11 @@ def get_station_mode(hub_status):
 def get_resource_warning(resources, infrastructure=None):
     warnings = []
     power = resources.get("power")
+    farm_lights = None
     pump_condition = None
+
+    if infrastructure and "farm" in infrastructure:
+        farm_lights = infrastructure["farm"].get("lights")
     if infrastructure and "water_system" in infrastructure:
         pump_condition = infrastructure["water_system"].get("pump_condition")
     if power <= MAINTENANCE_POWER_THRESHOLD:
@@ -66,11 +71,16 @@ def get_resource_warning(resources, infrastructure=None):
         warnings.append("Power low. STANDBY mode activated.")
     if power == 0:
         warnings.append("Total power loss!")
+
     if pump_condition is not None:
         if pump_condition == 0:
             warnings.append("Pump failure!")
         elif pump_condition <= 50:
             warnings.append("Reduced pump efficiency.")
+
+    if farm_lights is not None:
+        if farm_lights == "offline":
+            warnings.append("Farm lights failure!")
     return warnings
 
 
@@ -496,8 +506,15 @@ def run_simulation():  # simulation start
                     if engineering["status"] == "available":
                         repair_prompt = "Engineering team available."
                         repair_menu = (
-                            f"{'[G] Repair Generator  [P] Repair Pump':<25}  [N] Return"
+                            f"{'[G] Generator  [P] Pump  [B] Reset Breaker  '}"
+                            f"{'[N] Return'}"
                         )
+                    elif engineering["repair_system"] == "farm_breaker":
+                        repair_prompt = (
+                            f"Engineers are currently busy. "
+                            f"Resetting circuit breaker."
+                        )
+                        repair_menu = "[ENTER] Return"
                     else:
                         repair_prompt = (
                             f"Engineers are currently busy. "
@@ -531,7 +548,7 @@ def run_simulation():  # simulation start
                     print("║" + " " * 68 + "║")
                     print("║" + f" {repair_prompt.center(66)} " + "║")
                     print("║" + " " * 68 + "║")
-                    print("║" + f" {repair_menu.ljust(66)} " + "║")
+                    print("║" + f" {repair_menu.center(66)} " + "║")
                     print("╚" + "═" * 68 + "╝")
 
                     if engineering["status"] == "available":
@@ -541,10 +558,14 @@ def run_simulation():  # simulation start
                             repair_response = request_generator_repair()
                         elif repair_choice == "p":
                             repair_response = request_pump_repair()
+                        elif repair_choice == "b":
+                            repair_response = request_farm_breaker_repair()
                         elif repair_choice == "n":
                             break
                         else:
-                            print("Invalid option, please select 'g', 'p', or 'n'.")
+                            print(
+                                "Invalid option, please select 'g', 'p', 'b', or 'n'."
+                            )
                             input("\nPress Enter to try again...")
                             continue
                         if repair_response is None:
