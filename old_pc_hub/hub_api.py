@@ -25,13 +25,23 @@ PUMP_DEGRADATION_MIN = 0.1
 FARM_LIGHTS_FAILURE_PROBABILITY = 0.0005  # = 0.05% chance of failure per cycle
 
 # Consumption and Production Rates
-NORMAL_FOOD_CONSUMPTION = 2.0
-RATION_FOOD_CONSUMPTION = 1.0
-NORMAL_FOOD_PRODUCTION = 3.0
+MIN_NORMAL_FOOD_CONSUMPTION = 1.8
+MAX_NORMAL_FOOD_CONSUMPTION = 2.2
 
-NORMAL_WATER_CONSUMPTION = 3.0
-RATION_WATER_CONSUMPTION = 2.0
-NORMAL_WATER_PRODUCTION = 4.0
+MIN_RATION_FOOD_CONSUMPTION = 0.8
+MAX_RATION_FOOD_CONSUMPTION = 1.2
+
+MIN_NORMAL_FOOD_PRODUCTION = 2.5
+MAX_NORMAL_FOOD_PRODUCTION = 3.5
+
+MIN_NORMAL_WATER_CONSUMPTION = 2.8
+MAX_NORMAL_WATER_CONSUMPTION = 3.2
+
+MIN_RATION_WATER_CONSUMPTION = 1.8
+MAX_RATION_WATER_CONSUMPTION = 2.2
+
+MIN_NORMAL_WATER_PRODUCTION = 3.5
+MAX_NORMAL_WATER_PRODUCTION = 4.5
 
 # Expedition Duration
 EXPEDITION_CYCLE_DURATION = 3
@@ -165,14 +175,29 @@ class CycleAdvanceResponse(BaseModel):
 def get_consumption(action):
     if action == "ration":
         return {
-            "food": RATION_FOOD_CONSUMPTION,
-            "water": RATION_WATER_CONSUMPTION,
+            "food": round(
+                random.uniform(
+                    MIN_RATION_FOOD_CONSUMPTION, MAX_RATION_FOOD_CONSUMPTION
+                ),
+                2,
+            ),
+            "water": round(
+                random.uniform(
+                    MIN_RATION_WATER_CONSUMPTION, MAX_RATION_WATER_CONSUMPTION
+                ),
+                2,
+            ),
             "power": 0,
             "scrap": 0,
         }
     return {
-        "food": NORMAL_FOOD_CONSUMPTION,
-        "water": NORMAL_WATER_CONSUMPTION,
+        "food": round(
+            random.uniform(MIN_NORMAL_FOOD_CONSUMPTION, MAX_NORMAL_FOOD_CONSUMPTION), 2
+        ),
+        "water": round(
+            random.uniform(MIN_NORMAL_WATER_CONSUMPTION, MAX_NORMAL_WATER_CONSUMPTION),
+            2,
+        ),
         "power": 0,
         "scrap": 0,
     }
@@ -548,7 +573,7 @@ def advance_cycle(request: CycleAdvanceRequest):
         supply["water"] = round(
             max(
                 0,
-                NORMAL_WATER_PRODUCTION
+                random.uniform(MIN_NORMAL_WATER_PRODUCTION, MAX_NORMAL_WATER_PRODUCTION)
                 * min(get_pump_efficiency(), get_production_efficiency()),
             ),
             2,
@@ -572,7 +597,7 @@ def advance_cycle(request: CycleAdvanceRequest):
         supply["food"] = round(
             max(
                 0,
-                NORMAL_FOOD_PRODUCTION
+                random.uniform(MIN_NORMAL_FOOD_PRODUCTION, MAX_NORMAL_FOOD_PRODUCTION)
                 * min(get_pump_efficiency(), get_production_efficiency()),
             ),
             2,
