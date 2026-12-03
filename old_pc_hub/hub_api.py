@@ -72,6 +72,33 @@ FARM_BREAKER_REPAIR_RULES = {
     "scrap": 0,
 }
 
+# Generator Incident Settings
+GENERATOR_INCIDENT_RULES = {
+    "probability": 0.005,
+    "min_damage": 10.0,
+    "max_damage": 30.0,
+    "events": [
+        "Voltage regulator failure",
+        "Electrical short",
+        "Cooling system failure",
+        "Mechanical malfunction",
+    ],
+}
+
+
+# Pump Incident Settings
+PUMP_INCIDENT_RULES = {
+    "probability": 0.005,
+    "min_damage": 10.0,
+    "max_damage": 30.0,
+    "events": [
+        "Bearing damage",
+        "Motor overheating",
+        "Impeller damage",
+        "Pressure overload",
+    ],
+}
+
 
 def load_hub_state():
     with open(HUB_STATE_FILE, "r") as f:
@@ -166,6 +193,8 @@ class CycleAdvanceResponse(BaseModel):
     consumption: ResourceChange
     power_degradation: float
     pump_degradation: float
+    generator_incident: dict | None
+    pump_incident: dict | None
     expedition: ExpeditionDispatchResponse
     expedition_reward: ResourceChange
     infrastructure: InfrastructureResponse
@@ -291,6 +320,19 @@ def get_pump_degradation():
         - hub_state["infrastructure"]["water_system"]["pump_condition"],
         1,
     )
+
+
+# incidents section
+def get_equipment_incidents(rules):
+    incident_occurred = random.random() < rules["probability"]
+    if incident_occurred:
+        event = random.choice(rules["events"])
+        damage = round(random.uniform(rules["min_damage"], rules["max_damage"]), 1)
+        return {
+            "event": event,
+            "damage": damage,
+        }
+    return None
 
 
 # generator degradation and repair
@@ -566,10 +608,41 @@ def advance_cycle(request: CycleAdvanceRequest):
     pump_degradation = 0.0
     if not generator_under_repair:
         power_degradation = get_generator_degradation()
+
+    generator_incident = None
+    # check if generator is eligible for an incident
+    if not generator_under_repair and power_system_operational():
+        generator_incident = get_equipment_incidents(GENERATOR_INCIDENT_RULES)
+        if generator_incident is not None:
+            current_condition = hub_state["infrastructure"]["power_system"]["output"]
+            requested_damage = generator_incident["damage"]
+            new_condition = round(max(0, current_condition - requested_damage), 1)
+            hub_state["infrastructure"]["power_system"]["output"] = new_condition
+            actual_damage = round(current_condition - new_condition, 1)
+            generator_incident["actual_damage"] = actual_damage
+
     hub_resources["power"] = get_current_power()
     # Bottleneck model: whichever system has lower efficiency limits production.
     if water_system_operational() and not pump_under_repair:
         pump_degradation = get_pump_degradation()
+
+    # check if pump is eligible for an incident
+    pump_incident = None
+    if not pump_under_repair and water_system_operational():
+        pump_incident = get_equipment_incidents(PUMP_INCIDENT_RULES)
+        if pump_incident is not None:
+            current_condition = hub_state["infrastructure"]["water_system"][
+                "pump_condition"
+            ]
+            requested_damage = pump_incident["damage"]
+            new_condition = round(max(0, current_condition - requested_damage), 1)
+            hub_state["infrastructure"]["water_system"][
+                "pump_condition"
+            ] = new_condition
+            actual_damage = round(current_condition - new_condition, 1)
+            pump_incident["actual_damage"] = actual_damage
+
+    if water_system_operational() and not pump_under_repair:
         supply["water"] = round(
             max(
                 0,
@@ -671,6 +744,8 @@ def advance_cycle(request: CycleAdvanceRequest):
         "consumption": consumption,
         "power_degradation": power_degradation,
         "pump_degradation": pump_degradation,
+        "generator_incident": generator_incident,
+        "pump_incident": pump_incident,
         "expedition": {
             "status": expedition["status"],
             "location": expedition["location"],

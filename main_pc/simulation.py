@@ -611,6 +611,8 @@ def run_simulation():  # simulation start
                         action = cycle_report["action"]
                         expedition_reward = cycle_report.get("expedition_reward", {})
                         supply = cycle_report.get("supply", {})
+                        generator_incident = cycle_report.get("generator_incident")
+                        pump_incident = cycle_report.get("pump_incident")
 
                         cycle_line = f"Cycle {cycle_number} | {action.upper()}"
                         resources_line = (
@@ -635,6 +637,15 @@ def run_simulation():  # simulation start
                         print(f"\n{cycle_line}")
                         print(resources_line)
                         print(flow_line)
+                        if generator_incident is not None:
+                            event = generator_incident["event"]
+                            damage = generator_incident["actual_damage"]
+                            print(f"GEN FAULT: {event} (-{damage})")
+
+                        if pump_incident is not None:
+                            event = pump_incident["event"]
+                            damage = pump_incident["actual_damage"]
+                            print(f"PUMP FAULT: {event} (-{damage})")
 
                         if sum(expedition_reward.values()) > 0:
                             reward_part = []
@@ -753,6 +764,8 @@ def run_simulation():  # simulation start
                 resources = full_cycle_data["resources"]
                 power_degradation = full_cycle_data["power_degradation"]
                 pump_degradation = full_cycle_data["pump_degradation"]
+                generator_incident = full_cycle_data.get("generator_incident")
+                pump_incident = full_cycle_data.get("pump_incident")
                 clear_screen()
 
                 cycles_title = " Cycle Report "
@@ -795,6 +808,18 @@ def run_simulation():  # simulation start
                     print("║" + f" {power_line}".ljust(68) + "║")
                 if pump_line:
                     print("║" + f" {pump_line}".ljust(68) + "║")
+                if generator_incident is not None:
+                    event = generator_incident["event"]
+                    actual_damage = generator_incident["actual_damage"]
+                    print(
+                        "║" + f" GEN FAULT: {event} (-{actual_damage})".ljust(68) + "║"
+                    )
+                if pump_incident is not None:
+                    event = pump_incident["event"]
+                    actual_damage = pump_incident["actual_damage"]
+                    print(
+                        "║" + f" PUMP FAULT: {event} (-{actual_damage})".ljust(68) + "║"
+                    )
                 if rewards_line:
                     print("║" + f" Expedition Rewards: {rewards_line}".ljust(68) + "║")
                 print("╚" + "═" * 68 + "╝")
