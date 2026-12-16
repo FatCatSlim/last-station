@@ -613,6 +613,8 @@ def run_simulation():  # simulation start
                         supply = cycle_report.get("supply", {})
                         generator_incident = cycle_report.get("generator_incident")
                         pump_incident = cycle_report.get("pump_incident")
+                        expedition_collected = cycle_report.get("expedition_collected")
+                        expedition_event = cycle_report.get("expedition_event")
 
                         cycle_line = f"Cycle {cycle_number} | {action.upper()}"
                         resources_line = (
@@ -646,6 +648,33 @@ def run_simulation():  # simulation start
                             event = pump_incident["event"]
                             damage = pump_incident["actual_damage"]
                             print(f"PUMP FAULT: {event} (-{damage})")
+
+                        if expedition_collected is not None:
+                            for resource, amount in expedition_collected.items():
+                                if amount > 0:
+                                    print(
+                                        f"Expedition Gathered: {resource.capitalize()} "
+                                        f"+{amount}"
+                                    )
+
+                        if expedition_event is not None:
+                            description = expedition_event["description"]
+                            print(f"Field Report: {description}")
+                            if "reward_modifier" in expedition_event:
+                                # add resource name to indicate which resource is affected
+                                reward_modifier = expedition_event["reward_modifier"]
+                                resource = expedition_event.get(
+                                    "resource", ""
+                                ).capitalize()
+                                if expedition_event.get("total_loss", False):
+                                    print(f"Recovered: 0 {resource}")
+                                else:
+                                    print(
+                                        f"Supply Impact: {reward_modifier:+g} {resource}"
+                                    )
+                            if "delay_cycles" in expedition_event:
+                                delay = expedition_event["delay_cycles"]
+                                print(f"Delay: {delay} cycle(s)")
 
                         if sum(expedition_reward.values()) > 0:
                             reward_part = []
@@ -766,6 +795,8 @@ def run_simulation():  # simulation start
                 pump_degradation = full_cycle_data["pump_degradation"]
                 generator_incident = full_cycle_data.get("generator_incident")
                 pump_incident = full_cycle_data.get("pump_incident")
+                expedition_collected = full_cycle_data.get("expedition_collected")
+                expedition_event = full_cycle_data.get("expedition_event")
                 clear_screen()
 
                 cycles_title = " Cycle Report "
@@ -808,6 +839,29 @@ def run_simulation():  # simulation start
                     print("║" + f" {power_line}".ljust(68) + "║")
                 if pump_line:
                     print("║" + f" {pump_line}".ljust(68) + "║")
+                if expedition_collected is not None:
+                    for resource, amount in expedition_collected.items():
+                        if amount > 0:
+                            collected = (
+                                f" Expedition Gathered: {resource.capitalize()}: "
+                                f"+{amount:g}"
+                            )
+                            print("║" + collected.ljust(68) + "║")
+                if expedition_event:
+                    description = expedition_event["description"]
+                    print("║" + f" Field Report: {description}".ljust(68) + "║")
+                    if "reward_modifier" in expedition_event:
+                        modifier = expedition_event["reward_modifier"]
+                        resource = expedition_event.get("resource", "").capitalize()
+                        if expedition_event.get("total_loss", False):
+                            impact = f" Recovered: 0 {resource}"
+                        else:
+                            impact = f" Supply Impact: {modifier:+g} {resource}"
+                        print("║" + impact.ljust(68) + "║")
+                    if "delay_cycles" in expedition_event:
+                        delay = expedition_event["delay_cycles"]
+                        delay_line = f" Delay: {delay} cycle(s)"
+                        print("║" + delay_line.ljust(68) + "║")
                 if generator_incident is not None:
                     event = generator_incident["event"]
                     actual_damage = generator_incident["actual_damage"]

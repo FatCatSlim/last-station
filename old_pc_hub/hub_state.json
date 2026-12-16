@@ -9,7 +9,9 @@
     "expedition": {
         "status": "idle",
         "location": null,
-        "cycle_remaining": 0
+        "cycle_remaining": 0,
+        "collected_rewards": null,
+        "selected_event": null
     },
     "engineering": {
         "status": "available",

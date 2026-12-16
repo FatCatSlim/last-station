@@ -4,7 +4,7 @@ Last Station is a Python terminal-based survival and infrastructure simulation. 
 
 Inspired by Metro 2033 and Frank Herbert's Dune, the project combines a fictional underground station with practical software engineering, infrastructure management, networking, and local AI.
 
-**Status:** Engine V1 — active development. Core simulation and infrastructure mechanics are implemented.
+**Status:** Engine V1 — active development. Core simulation, infrastructure, and expedition mechanics are implemented.
 
 ## Current Features
 
@@ -14,9 +14,11 @@ Inspired by Metro 2033 and Frank Herbert's Dune, the project combines a fictiona
 - Generator and water-pump degradation.
 - Random equipment incidents and farm lighting failures.
 - Equipment repairs and breaker resets through a shared engineering crew.
-- Resource recovery expeditions.
+- Resource recovery expeditions with variable rewards.
+- Weighted expedition events with resource bonuses, losses, delays, and narrative discoveries.
+- Persistent expedition progress and recovery after a Hub restart.
 - Station monitoring, warnings, and cycle history.
-- Persistent state and offline access to last-known data.
+- Persistent station state and offline access to last-known data.
 - Local AI operations adviser powered by Ollama.
 
 ## Architecture

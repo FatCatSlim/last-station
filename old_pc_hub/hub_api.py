@@ -45,10 +45,197 @@ MAX_NORMAL_WATER_PRODUCTION = 4.5
 
 # Expedition Duration
 EXPEDITION_CYCLE_DURATION = 3
-EXPEDITION_REWARDS = {
-    "garden_7": {"food": 8, "water": 0, "power": 0, "scrap": 0},
-    "sump_6": {"food": 0, "water": 10, "power": 0, "scrap": 0},
-    "depot_14": {"food": 0, "water": 0, "power": 0, "scrap": 4},
+
+# Expedition reward rules based on location
+EXPEDITION_REWARD_RULES = {
+    "garden_7": {
+        "resource": "food",
+        "min_reward": 6,
+        "max_reward": 10,
+    },
+    "sump_6": {
+        "resource": "water",
+        "min_reward": 8,
+        "max_reward": 12,
+    },
+    "depot_14": {
+        "resource": "scrap",
+        "min_reward": 3,
+        "max_reward": 5,
+    },
+}
+
+EXPEDITION_EVENT_PROBABILITY = 0.25  # Set to 0 to disable expedition events
+
+EXPEDITION_EVENT_RULES = {
+    "garden_7": [
+        {
+            "event_id": "additional_food",
+            "description": "Additional food supplies found.",
+            "reward_modifier": 2,
+            "weight": 8,
+        },
+        {
+            "event_id": "hidden_storage",
+            "description": "Team discovered a hidden storage compartment.",
+            "reward_modifier": 3,
+            "weight": 8,
+        },
+        {
+            "event_id": "abandoned_rations",
+            "description": "Abandoned emergency rations recovered.",
+            "reward_modifier": 1,
+            "weight": 8,
+        },
+        {
+            "event_id": "contaminated_food",
+            "description": "Contaminated food supplies discarded.",
+            "reward_modifier": -2,
+            "weight": 4,
+        },
+        {
+            "event_id": "damaged_packaging",
+            "description": "Damaged food containers discovered.",
+            "reward_modifier": -1,
+            "weight": 4,
+        },
+        {
+            "event_id": "spoiled_supplies",
+            "description": "Part of the recovered food is spoiled.",
+            "reward_modifier": -3,
+            "weight": 4,
+        },
+        {
+            "event_id": "complete_contamination",
+            "description": "Complete food contamination.",
+            "total_loss": True,
+            "weight": 1,
+        },
+        {
+            "event_id": "collapsed_passage",
+            "description": "Collapsed passage blocks the return route.",
+            "delay_cycles": 1,
+            "weight": 2,
+        },
+        {
+            "event_id": "abandoned_facilities",
+            "description": "Team located abandoned research facilities.",
+            "discovery": True,
+            "weight": 5,
+        },
+    ],
+    "sump_6": [
+        {
+            "event_id": "sealed_containers",
+            "description": "Sealed water containers recovered.",
+            "reward_modifier": 2,
+            "weight": 8,
+        },
+        {
+            "event_id": "reserve_tank",
+            "description": "Team discovered an isolated reserve tank.",
+            "reward_modifier": 3,
+            "weight": 8,
+        },
+        {
+            "event_id": "emergency_water",
+            "description": "Emergency water supplies recovered.",
+            "reward_modifier": 1,
+            "weight": 8,
+        },
+        {
+            "event_id": "leaking_containers",
+            "description": "Water lost through damaged containers.",
+            "reward_modifier": -2,
+            "weight": 4,
+        },
+        {
+            "event_id": "contaminated_water",
+            "description": "Contaminated water supplies discarded.",
+            "reward_modifier": -3,
+            "weight": 4,
+        },
+        {
+            "event_id": "damaged_valve",
+            "description": "A damaged valve caused water loss.",
+            "reward_modifier": -1,
+            "weight": 4,
+        },
+        {
+            "event_id": "poisoned_water",
+            "description": "All recovered water is unsafe to drink.",
+            "total_loss": True,
+            "weight": 1,
+        },
+        {
+            "event_id": "flooded_tunnel",
+            "description": "Flooded tunnel forces an alternative route.",
+            "delay_cycles": 1,
+            "weight": 2,
+        },
+        {
+            "event_id": "unknown_signals",
+            "description": "Unknown radio signals detected underground.",
+            "discovery": True,
+            "weight": 5,
+        },
+    ],
+    "depot_14": [
+        {
+            "event_id": "spare_parts",
+            "description": "Additional spare parts found.",
+            "reward_modifier": 1,
+            "weight": 8,
+        },
+        {
+            "event_id": "hidden_compartment",
+            "description": "Team discovered a hidden maintenance compartment.",
+            "reward_modifier": 2,
+            "weight": 8,
+        },
+        {
+            "event_id": "salvaged_components",
+            "description": "Usable components recovered from abandoned equipment.",
+            "reward_modifier": 1,
+            "weight": 8,
+        },
+        {
+            "event_id": "corroded_parts",
+            "description": "Corroded components discarded.",
+            "reward_modifier": -1,
+            "weight": 4,
+        },
+        {
+            "event_id": "damaged_equipment",
+            "description": "Recovered equipment found beyond repair.",
+            "reward_modifier": -2,
+            "weight": 4,
+        },
+        {
+            "event_id": "unusable_components",
+            "description": "Inspection identified unusable components.",
+            "reward_modifier": -1,
+            "weight": 4,
+        },
+        {
+            "event_id": "junk_components",
+            "description": "All recovered components are junk.",
+            "total_loss": True,
+            "weight": 1,
+        },
+        {
+            "event_id": "equipment_failure",
+            "description": "Transport equipment requires repairs.",
+            "delay_cycles": 1,
+            "weight": 2,
+        },
+        {
+            "event_id": "archived_documents",
+            "description": "Team recovered classified documents.",
+            "discovery": True,
+            "weight": 5,
+        },
+    ],
 }
 
 # Generator Repair Settings
@@ -197,6 +384,8 @@ class CycleAdvanceResponse(BaseModel):
     pump_incident: dict | None
     expedition: ExpeditionDispatchResponse
     expedition_reward: ResourceChange
+    expedition_collected: ResourceChange | None
+    expedition_event: dict | None
     infrastructure: InfrastructureResponse
     engineering: EngineeringResponse
 
@@ -230,6 +419,55 @@ def get_consumption(action):
         "power": 0,
         "scrap": 0,
     }
+
+
+def get_expedition_reward(location):
+    """
+    Generate and return a random expedition reward for the given location.
+    Does not modify station state.
+    """
+    rewards = {"food": 0, "water": 0, "power": 0, "scrap": 0}
+    rules = EXPEDITION_REWARD_RULES[location]
+    if rules:
+        amount = random.randint(rules["min_reward"], rules["max_reward"])
+        rewards[rules["resource"]] = amount
+    return rewards
+
+
+def get_expedition_event(location):
+    """
+    Return a random expedition event or None.
+    Select events according to their relative weights.
+    Include the associated resource for resource-affecting events.
+    """
+    events = EXPEDITION_EVENT_RULES[location]
+    if not events or random.random() >= EXPEDITION_EVENT_PROBABILITY:
+        return None
+    weights = []
+    for event in events:
+        weights.append(event["weight"])
+    event = random.choices(events, weights=weights, k=1)[0].copy()
+    if event.get("total_loss", False) or "reward_modifier" in event:
+        event["resource"] = EXPEDITION_REWARD_RULES[location]["resource"]
+    return event
+
+
+def apply_expedition_event(location, reward, event):
+    """
+    Apply an expedition event to a copy of the reward dictionary.
+    Prevent negative resource amounts.
+    Return the modified reward.
+    """
+    reward = reward.copy()
+    if event is None:
+        return reward
+    resource = EXPEDITION_REWARD_RULES[location]["resource"]
+    if event.get("total_loss", False):
+        reward[resource] = 0
+    elif "reward_modifier" in event:
+        reward[resource] += event["reward_modifier"]
+        reward[resource] = max(0, reward[resource])
+    return reward
 
 
 # helper for power check
@@ -520,6 +758,10 @@ def get_engineering_status():
 
 @app.post("/expedition/dispatch", response_model=ExpeditionDispatchResponse)
 def dispatch_expedition(request: ExpeditionDispatchRequest):
+    """
+    Dispatch an expedition to the requested location.
+    Initialize the expedition state and save it to the Hub.
+    """
     expedition = hub_state["expedition"]
     if expedition["status"] != "idle":
         raise HTTPException(
@@ -528,6 +770,8 @@ def dispatch_expedition(request: ExpeditionDispatchRequest):
     expedition["status"] = "outbound"
     expedition["location"] = request.location
     expedition["cycle_remaining"] = EXPEDITION_CYCLE_DURATION
+    expedition["collected_rewards"] = None
+    expedition["selected_event"] = None
     save_hub_state(hub_state)
     return expedition
 
@@ -678,6 +922,8 @@ def advance_cycle(request: CycleAdvanceRequest):
 
     # rewards we get
     earned_expedition_reward = {"food": 0, "water": 0, "power": 0, "scrap": 0}
+    expedition_event = None
+    expedition_collected = None
 
     hub_resources["cycle"] += 1
     # min inside max - ensures the value stays within 0 and the storage capacity
@@ -711,17 +957,46 @@ def advance_cycle(request: CycleAdvanceRequest):
     expedition = hub_state["expedition"]
     if expedition["status"] != "idle":
         expedition["cycle_remaining"] -= 1
-        if expedition["cycle_remaining"] == 2:
+        if expedition["status"] == "outbound":
             expedition["status"] = "gathering"
-        elif expedition["cycle_remaining"] == 1:
+            # Generate and store the collected expedition rewards.
+            expedition["collected_rewards"] = get_expedition_reward(
+                expedition["location"]
+            )
+        elif expedition["status"] == "gathering":
             expedition["status"] = "returning"
-        elif expedition["cycle_remaining"] <= 0:
+            expedition_event = get_expedition_event(expedition["location"])
+            rewards_before_event = expedition["collected_rewards"].copy()
+            expedition_collected = rewards_before_event.copy()
+            expedition["collected_rewards"] = apply_expedition_event(
+                expedition["location"],
+                expedition["collected_rewards"],
+                expedition_event,
+            )
+            if expedition_event is not None:
+                if (
+                    expedition_event.get("total_loss", False)
+                    or "reward_modifier" in expedition_event
+                ):
+                    resource = expedition_event["resource"]
+                    actual_impact = (
+                        expedition["collected_rewards"][resource]
+                        - rewards_before_event[resource]
+                    )
+                    expedition_event["reward_modifier"] = actual_impact
+                if "delay_cycles" in expedition_event:
+                    expedition["cycle_remaining"] += expedition_event["delay_cycles"]
+            expedition["selected_event"] = expedition_event
+        elif expedition["status"] == "returning" and expedition["cycle_remaining"] <= 0:
 
             # remember the location before resetting it
             returned_location = expedition["location"]
-            # add the expedition rewards to the hub resources
-            rewards = EXPEDITION_REWARDS[returned_location]
-            earned_expedition_reward = rewards
+            # Generate a reward if the saved expedition has no stored reward.
+            rewards = expedition.get("collected_rewards")
+            if rewards is None:
+                rewards = get_expedition_reward(returned_location)
+            # Store resource balances before expedition settlement.
+            resource_before_reward = hub_resources.copy()
 
             hub_resources["food"] = min(
                 FOOD_STORAGE_CAPACITY, hub_resources["food"] + rewards["food"]
@@ -731,10 +1006,27 @@ def advance_cycle(request: CycleAdvanceRequest):
             )
             hub_resources["power"] += rewards["power"]
             hub_resources["scrap"] += rewards["scrap"]
+            # Calculate the net gain from the expedition.
+            net_reward = {
+                "food": round(
+                    hub_resources["food"] - resource_before_reward["food"], 2
+                ),
+                "water": round(
+                    hub_resources["water"] - resource_before_reward["water"], 2
+                ),
+                "power": round(
+                    hub_resources["power"] - resource_before_reward["power"], 2
+                ),
+                "scrap": hub_resources["scrap"] - resource_before_reward["scrap"],
+            }
+            earned_expedition_reward = net_reward
 
             expedition["status"] = "idle"
             expedition["location"] = None
             expedition["cycle_remaining"] = 0
+            expedition["collected_rewards"] = None
+            expedition["selected_event"] = None
+
     hub_state["resources"] = hub_resources
     save_hub_state(hub_state)
     return {
@@ -752,6 +1044,8 @@ def advance_cycle(request: CycleAdvanceRequest):
             "cycle_remaining": expedition["cycle_remaining"],
         },
         "expedition_reward": earned_expedition_reward,
+        "expedition_collected": expedition_collected,
+        "expedition_event": expedition_event,
         "infrastructure": get_infrastructure(),
         "engineering": get_engineering_status(),
     }
