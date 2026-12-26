@@ -1,25 +1,40 @@
 import threading  # Multithreading support.
 import msvcrt  # Windows keyboard input.
 import queue  # Thread-safe data transfer.
+import time  # Monotonic clock for cycle scheduling.
 
 # Initialize shared state and communication queues.
 cycle = 0
 stop_event = threading.Event()  # Stop signal for threads
+
+auto_enabled = threading.Event()  # Automatic cycle enable flag.
+auto_enabled.set()  # Enable automatic cycling by default.
+
 cycle_queue = queue.Queue()  # Store pending cycle reports.
+
+cycle_interval = 5  # Time between automatic cycles.
+
+next_cycle_at = time.monotonic() + cycle_interval  # Schedule the next automatic cycle.
+scheduler_lock = threading.Lock()  # Protect shared scheduler state.
+
 adviser_response_queue = queue.Queue()  # Store responses from the adviser.
 adviser_request_queue = queue.Queue()  # Store requests to the adviser.
 
 
 def automatic_cycle():
     """
-    Increment the cycle counter every 5 seconds.
+    Advance the cycle counter at the configured interval when AUTO is enabled.
     Send each completed cycle number to the main thread.
     Stop when the shutdown signal is set.
     """
-    global cycle
-    while not stop_event.wait(5):
-        cycle += 1
-        cycle_queue.put(cycle)  # Send the completed cycle to the main thread.
+    global cycle, next_cycle_at
+    while not stop_event.wait(0.05):
+        with scheduler_lock:
+            now = time.monotonic()
+            if auto_enabled.is_set() and now >= next_cycle_at:
+                cycle += 1
+                cycle_queue.put(cycle)
+                next_cycle_at = now + cycle_interval
 
 
 def adviser_worker():
@@ -75,6 +90,22 @@ try:
             elif char == "\r":  # Enter key handling
                 if input_buffer.lower() == "q":
                     break
+
+                elif input_buffer.lower() == "off":
+                    with scheduler_lock:
+                        auto_enabled.clear()
+                    print("\nAutomatic cycling disabled.")
+                    input_buffer = ""
+                    render_input(input_buffer)
+                elif input_buffer.lower() == "on":
+                    with scheduler_lock:
+                        if not auto_enabled.is_set():
+                            next_cycle_at = time.monotonic() + cycle_interval
+                            auto_enabled.set()
+                    print("\nAutomatic cycling enabled.")
+                    input_buffer = ""
+                    render_input(input_buffer)
+
                 elif input_buffer.lower() == "a":  # Handle an adviser request.
                     if adviser_busy:
                         print("\nAdviser is busy. Try again later.")
