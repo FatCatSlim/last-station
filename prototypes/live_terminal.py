@@ -1,151 +1,176 @@
-import threading  # Multithreading support.
-import msvcrt  # Windows keyboard input.
-import queue  # Thread-safe data transfer.
-import time  # Monotonic clock for cycle scheduling.
+import msvcrt
+import queue
+import threading
+import time
 
-# Initialize shared state and communication queues.
-cycle = 0
-stop_event = threading.Event()  # Stop signal for threads
+# Configuration.
+CYCLE_INTERVAL = 5  # Seconds between auto cycles.
 
-auto_enabled = threading.Event()  # Automatic cycle enable flag.
-auto_enabled.set()  # Enable automatic cycling by default.
+# Workers control.
+stop_event = threading.Event()
+auto_enabled = threading.Event()
+auto_enabled.set()
 
-cycle_queue = queue.Queue()  # Store pending cycle reports.
+# Communication queues.
+message_queue = queue.Queue()  # Workers -> main thread.
+adviser_request_queue = queue.Queue()  # Main thread -> adviser worker.
 
-cycle_interval = 5  # Time between automatic cycles.
 
-next_cycle_at = time.monotonic() + cycle_interval  # Schedule the next automatic cycle.
-scheduler_lock = threading.Lock()  # Protect shared scheduler state.
-
-adviser_response_queue = queue.Queue()  # Store responses from the adviser.
-adviser_request_queue = queue.Queue()  # Store requests to the adviser.
+def mock_hub_request():
+    """
+    Simulate Hub processing with an interruptible delay.
+    Return False if shutdown interrupts processing.
+    """
+    return not stop_event.wait(1)
 
 
 def automatic_cycle():
     """
-    Advance the cycle counter at the configured interval when AUTO is enabled.
-    Send each completed cycle number to the main thread.
-    Stop when the shutdown signal is set.
+    Schedule and execute automatic cycle requests.
+    Send completed cycle reports to the main thread.
     """
-    global cycle, next_cycle_at
+    # The cycle worker owns its counter and deadline.
+    cycle = 0
+    next_cycle_at = time.monotonic() + CYCLE_INTERVAL
+    was_enabled = True
+
     while not stop_event.wait(0.05):
-        with scheduler_lock:
-            now = time.monotonic()
-            if auto_enabled.is_set() and now >= next_cycle_at:
+        enabled = auto_enabled.is_set()
+
+        # Reset the deadline when the worker detects AUTO reactivation.
+        if enabled and not was_enabled:
+            next_cycle_at = time.monotonic() + CYCLE_INTERVAL
+
+        was_enabled = enabled
+
+        if enabled and time.monotonic() >= next_cycle_at:
+            if mock_hub_request():
                 cycle += 1
-                cycle_queue.put(cycle)
-                next_cycle_at = now + cycle_interval
+                message_queue.put(("cycle", f"Current cycle: {cycle}"))
+
+                # Start a new interval after successful processing.
+                next_cycle_at = time.monotonic() + CYCLE_INTERVAL
 
 
 def adviser_worker():
     """
-    Receive operator requests from the request queue.
-    Simulate adviser processing.
-    Send mock responses to the response queue.
-    Stop when the shutdown signal is set.
+    Process operator requests independently of AUTO cycles.
+    Send completed responses to the main thread.
     """
-    while not stop_event.is_set():  # Continue until stop signal is set
+    while not stop_event.is_set():
         try:
-            request = adviser_request_queue.get(timeout=0.1)  # Wait for a request.
+            request = adviser_request_queue.get(timeout=0.1)
         except queue.Empty:
-            continue  # Check the shutdown condition again.
-        # Simulate processing with an interruptible delay.
+            continue
+
+        # Simulate adviser processing with an interruptible delay.
         if stop_event.wait(12):
             break
-        # Generate and send a mock response.
-        adviser_response_queue.put(f"Processed: {request}")
+
+        message_queue.put(("adviser", f"Adviser responded: Processed: {request}"))
 
 
 def render_input(input_buffer):
     """
     Clear the current terminal line.
-    Display the operator prompt and input buffer.
-    Keep the cursor on the current line.
+    Display the prompt and preserve the operator input.
+    """
+    print(f"\r\033[2KOperator input: {input_buffer}", end="", flush=True)
+
+
+def print_above_input(text, input_buffer):
+    """
+    Display a message above the operator input.
+    Restore the prompt and unfinished input.
     """
     print("\r\033[2K", end="")
-    print(f"Operator input: {input_buffer}", end="", flush=True)
+    print(text)
+    render_input(input_buffer)
 
 
-# Start the automatic cycle worker.
-cycle_thread = threading.Thread(target=automatic_cycle)
-cycle_thread.start()
+# Start the worker threads.
+threads = [
+    threading.Thread(target=automatic_cycle),
+    threading.Thread(target=adviser_worker),
+]
+
+for thread in threads:
+    thread.start()
+
 # Initialize operator input and adviser status.
 input_buffer = ""
 adviser_busy = False
-# Start the adviser worker thread.
-adviser_thread = threading.Thread(target=adviser_worker)
-adviser_thread.start()
 
 try:
     render_input(input_buffer)
+
+    # The main thread owns keyboard input and terminal output.
     while True:
-        if msvcrt.kbhit():  # Check for pending keyboard input.
+        if msvcrt.kbhit():
             char = msvcrt.getwch()
-            if char.isprintable():  # Append printable characters to the input buffer
-                input_buffer += char
-                render_input(input_buffer)
-            elif char == "\b":  # Backspace handling for the text input
-                input_buffer = input_buffer[:-1]  # Remove last char
-                render_input(input_buffer)  # Restore the input prompt.
-            elif char == "\r":  # Enter key handling
-                if input_buffer.lower() == "q":
+
+            # Consume extended key codes without modifying the input.
+            if char in ("\x00", "\xe0"):
+                msvcrt.getwch()
+
+            elif char == "\r":
+                command = input_buffer.strip().lower()
+                input_buffer = ""
+
+                if command == "q":
                     break
 
-                elif input_buffer.lower() == "off":
-                    with scheduler_lock:
-                        auto_enabled.clear()
-                    print("\nAutomatic cycling disabled.")
-                    input_buffer = ""
-                    render_input(input_buffer)
-                elif input_buffer.lower() == "on":
-                    with scheduler_lock:
-                        if not auto_enabled.is_set():
-                            next_cycle_at = time.monotonic() + cycle_interval
-                            auto_enabled.set()
-                    print("\nAutomatic cycling enabled.")
-                    input_buffer = ""
-                    render_input(input_buffer)
+                elif command == "off":
+                    auto_enabled.clear()
+                    print_above_input("Automatic cycling disabled.", input_buffer)
 
-                elif input_buffer.lower() == "a":  # Handle an adviser request.
+                elif command == "on":
+                    auto_enabled.set()
+                    print_above_input("Automatic cycling enabled.", input_buffer)
+
+                elif command == "a":
+                    # Allow only one outstanding adviser request.
                     if adviser_busy:
-                        print("\nAdviser is busy. Try again later.")
-                    else:  # Adviser is not busy, send request
-                        adviser_request_queue.put(input_buffer)
+                        print_above_input(
+                            "Adviser is busy. Try again later.", input_buffer
+                        )
+                    else:
+                        adviser_request_queue.put(command)
                         adviser_busy = True
-                        print("\nAdviser request sent.")
-                    input_buffer = ""
-                    render_input(input_buffer)
-                else:  # Handle other commands.
-                    print(f"\nInput received: {input_buffer}")
-                    input_buffer = ""
-                    render_input(input_buffer)
+                        print_above_input("Adviser request sent.", input_buffer)
 
-        # Retrieve the oldest pending cycle report without blocking.
-        try:
-            current_cycle = cycle_queue.get_nowait()
-        # No pending cycle report.
-        except queue.Empty:
-            pass
-        else:
-            print("\r\033[2K", end="")  # Clear the current line before printing
-            print(f"Current cycle: {current_cycle}")
-            render_input(input_buffer)
-        # Retrieve a completed adviser response without blocking.
-        try:
-            adviser_response = adviser_response_queue.get_nowait()
-        except queue.Empty:
-            pass
-        else:
-            print("\r\033[2K", end="")
-            print(f"Adviser responded: {adviser_response}")
-            adviser_busy = False  # Allow the next adviser request.
-            render_input(input_buffer)
-        stop_event.wait(0.05)  # Limit the main loop polling rate.
+                else:
+                    print_above_input(f"Input received: {command}", input_buffer)
+
+            elif char == "\b":
+                input_buffer = input_buffer[:-1]
+                render_input(input_buffer)
+
+            elif char.isprintable():
+                input_buffer += char
+                render_input(input_buffer)
+
+        # Process pending worker messages in arrival order.
+        while True:
+            try:
+                kind, text = message_queue.get_nowait()
+            except queue.Empty:
+                break
+
+            if kind == "adviser":
+                adviser_busy = False
+
+            print_above_input(text, input_buffer)
+
+        # Limit the main loop polling rate.
+        stop_event.wait(0.05)
 
 except KeyboardInterrupt:
-    print("Exiting...")
+    print("\nExiting...")
 
 finally:
-    stop_event.set()  # Signal both workers to stop.
-    cycle_thread.join()  # Wait for the cycle worker to finish
-    adviser_thread.join()  # Wait for the adviser worker to finish
+    # Signal shutdown and wait for all workers to stop.
+    stop_event.set()
+
+    for thread in threads:
+        thread.join()
